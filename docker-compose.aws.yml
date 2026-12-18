@@ -1,0 +1,17 @@
+# Runs on the EC2 instance. The database is Amazon RDS, so there is no db container.
+# Values come from /opt/cloudops360/.env (written by Terraform user_data).
+services:
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      DB_HOST: ${DB_HOST}
+      DB_PORT: "3306"
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: ${DB_NAME}
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on: [backend]
+    ports: ["80:80"]

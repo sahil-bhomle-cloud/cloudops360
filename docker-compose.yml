@@ -1,0 +1,61 @@
+# Local development: all three tiers in containers.
+services:
+  db:                                   # Tier 3: MySQL
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-rootpass}
+      MYSQL_DATABASE: ${DB_NAME:-cloudops360}
+      MYSQL_USER: ${DB_USER:-cloudops}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-cloudops}
+    volumes:
+      - mysqldata:/var/lib/mysql
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      retries: 20
+      start_period: 20s
+
+  backend:                              # Tier 2: Flask API
+    build: ./backend
+    environment:
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_USER: ${DB_USER:-cloudops}
+      DB_PASSWORD: ${DB_PASSWORD:-cloudops}
+      DB_NAME: ${DB_NAME:-cloudops360}
+    depends_on: { db: { condition: service_healthy } }
+    ports: ["5000:5000"]
+
+  frontend:                             # Tier 1: React behind nginx
+    build: ./frontend
+    depends_on: [backend]
+    ports: ["8080:80"]
+
+  prometheus:                           # docker compose --profile monitoring up
+    image: prom/prometheus:v2.54.1
+    profiles: [monitoring]
+    volumes: ["./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["9090:9090"]
+    depends_on: [backend]
+
+  node-exporter:                        # host CPU / memory for Prometheus
+    image: prom/node-exporter:v1.8.2
+    profiles: [monitoring]
+    command: ["--path.rootfs=/host"]
+    pid: host
+    volumes: ["/:/host:ro,rslave"]
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    profiles: [monitoring]
+    environment: { GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:-admin}" }
+    volumes:
+      - ./monitoring/grafana/datasource.yml:/etc/grafana/provisioning/datasources/datasource.yml:ro
+      - ./monitoring/grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3000:3000"]
+    depends_on: [prometheus]
+
+volumes:
+  mysqldata:
